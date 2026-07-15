@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Recall &amp; Warranty — shield alert">
+  <title>Recall &amp; Warranty Intelligence</title>
+  <defs>
+    <linearGradient id="wr-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#dc2626"/>
+      <stop offset="1" stop-color="#7f1d1d"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#wr-bg)"/>
+  <path d="M64 24 L98 38 V66 C98 88 82 100 64 106 C46 100 30 88 30 66 V38 Z"
+        fill="none" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+  <g fill="#ffffff">
+    <rect x="60" y="46" width="8" height="30" rx="4"/>
+    <circle cx="64" cy="87" r="5"/>
+  </g>
+</svg>

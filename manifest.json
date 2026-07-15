@@ -1,0 +1,80 @@
+{
+  "id": "vb-warranty-recall",
+  "slug": "vb-warranty-recall",
+  "name": "Recall & Warranty Intelligence",
+  "version": "1.0.0",
+  "description": "Track open recalls, manage campaigns and outreach, and monitor warranty claims across the fleet.",
+  "author": "Carmelo Santana",
+  "visibility": "first_party",
+  "status": "published",
+  "enabledByDefault": true,
+  "provider": "Vctrs\\Plugins\\VbWarrantyRecall\\WarrantyRecallServiceProvider",
+  "engines": { "vctrbase": "^1.0.0" },
+  "uiMode": "module",
+  "ui": {
+    "entry": "dist/entry.js",
+    "nav": [{ "key": "recall", "label": "Recalls", "path": "/dashboard/plugins/vb-warranty-recall/view" }],
+    "routes": [{ "route": "/dashboard/plugins/vb-warranty-recall/view", "title": "Recall & Warranty" }]
+  },
+  "permissions": [
+    "recall.view.rooftop",
+    "recall.lookup.rooftop",
+    "recall.scan.rooftop",
+    "recall.claims.write.rooftop",
+    "recall.outreach.create.rooftop",
+    "recall.settings.write.rooftop",
+    "recall.admin.manage.rooftop"
+  ],
+  "settings": {
+    "permission": "recall.settings.write.rooftop",
+    "admin": [
+      {
+        "key": "stalledClaimDays",
+        "label": "Stalled claim threshold (days)",
+        "group": "Claims",
+        "type": "number",
+        "default": 15,
+        "min": 1,
+        "max": 365
+      },
+      {
+        "key": "autoCreateOutreachTasks",
+        "label": "Auto-create outreach tasks",
+        "group": "Outreach",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "highSeverityKeywords",
+        "label": "High-severity keywords",
+        "group": "Severity",
+        "type": "string",
+        "default": "fire,crash,death,injury,airbag,fuel,brake",
+        "maxLength": 1000
+      }
+    ]
+  },
+  "nav": [
+    {
+      "key": "recall",
+      "label": "Recalls",
+      "href": "/dashboard/plugins/vb-warranty-recall/view",
+      "icon": "shieldAlert"
+    }
+  ],
+  "widgets": [
+    { "key": "recall.openClaims", "title": "Open claims", "permission": "recall.view.rooftop" },
+    { "key": "recall.openCases", "title": "Open cases", "permission": "recall.view.rooftop" },
+    { "key": "recall.repairsThisMonth", "title": "Repairs this month", "permission": "recall.view.rooftop" },
+    { "key": "recall.byStatus", "title": "Open cases by status", "permission": "recall.view.rooftop" },
+    { "key": "recall.recentScans", "title": "Recent scans", "permission": "recall.view.rooftop" }
+  ],
+  "jobs": [
+    {
+      "key": "vb-warranty-recall/scheduled-scan",
+      "schedule": "0 3 * * *",
+      "description": "Daily NHTSA re-scan of stale tracked vehicles (per tenant)."
+    }
+  ],
+  "distribution": "extracted"
+}
