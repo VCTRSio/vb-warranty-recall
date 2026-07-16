@@ -219,7 +219,7 @@ class WarrantyRecallServiceProvider implements PluginModule, ProvidesScheduledTa
                     'label' => 'Scan #'.$shortId,
                     'sublabel' => $sublabel,
                     'value' => (string) $job->status,
-                    'href' => '/dashboard/recalls',
+                    'href' => '/dashboard/plugins/vb-warranty-recall/view',
                 ];
             })
             ->all();
