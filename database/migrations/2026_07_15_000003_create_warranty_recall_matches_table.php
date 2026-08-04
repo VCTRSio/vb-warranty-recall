@@ -45,8 +45,6 @@ return new class extends Migration
                 $t->timestampTz('status_updated_at')->nullable()->default(DB::raw('now()'));
                 $t->uuid('status_updated_by')->nullable();
                 $t->uuid('customer_id')->nullable();
-                $t->text('customer_name')->nullable();
-                $t->text('customer_phone')->nullable();
                 $t->uuid('outreach_task_id')->nullable();
                 $t->timestamps(); // created_at/updated_at default now() supplied by Eloquent
 

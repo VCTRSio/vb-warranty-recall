@@ -29,8 +29,6 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $status_updated_at
  * @property string|null $status_updated_by
  * @property string|null $customer_id
- * @property string|null $customer_name
- * @property string|null $customer_phone
  * @property string|null $outreach_task_id
  * @property Carbon $created_at
  * @property Carbon $updated_at

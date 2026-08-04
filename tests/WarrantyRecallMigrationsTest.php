@@ -41,6 +41,18 @@ it('creates (or adopts) all seven warranty_recall tables with expected columns',
         ->and(Schema::hasColumn('warranty_recall_timeline', 'updated_at'))->toBeFalse();
 });
 
+it('has canonical customer_id but no denormalized customer columns', function () {
+    wrRunMigrations();
+
+    expect(Schema::hasColumn('warranty_recall_matches', 'customer_id'))->toBeTrue()
+        ->and(Schema::hasColumn('warranty_recall_matches', 'customer_name'))->toBeFalse()
+        ->and(Schema::hasColumn('warranty_recall_matches', 'customer_phone'))->toBeFalse()
+        ->and(Schema::hasColumn('warranty_recall_vehicles', 'customer_id'))->toBeFalse()
+        ->and(Schema::hasColumn('warranty_recall_vehicles', 'customer_name'))->toBeFalse()
+        ->and(Schema::hasColumn('warranty_recall_vehicles', 'customer_phone'))->toBeFalse()
+        ->and(Schema::hasColumn('warranty_recall_vehicles', 'customer_email'))->toBeFalse();
+});
+
 it('applies the fail-closed <t>_tenant_isolation policy + FORCE on every table', function () {
     wrRunMigrations();
 

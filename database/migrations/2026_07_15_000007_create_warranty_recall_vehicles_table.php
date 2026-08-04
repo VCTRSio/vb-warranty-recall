@@ -32,10 +32,6 @@ return new class extends Migration
                 $t->text('vehicle_type')->nullable();
                 $t->text('body_class')->nullable();
                 $t->jsonb('raw_decode_json')->nullable();
-                $t->uuid('customer_id')->nullable();
-                $t->text('customer_name')->nullable();
-                $t->text('customer_phone')->nullable();
-                $t->text('customer_email')->nullable();
                 $t->text('vehicle_source')->default('manual');
                 $t->timestampTz('last_scanned_at')->nullable();
                 $t->timestamps(); // created_at/updated_at default now() supplied by Eloquent
