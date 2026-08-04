@@ -2,6 +2,30 @@
 
 All notable changes to Recall & Warranty Intelligence are documented here.
 
+## [1.1.0] - 2026-08-04
+
+### Added
+- Canonical customer capability — a new `POST /api/v1/recall/matches/{id}/customer`
+  endpoint (gated `recall.outreach.create.rooftop`) assigns a customer to a recall match
+  through the host-core `CustomerDirectory` (dedupe by email→phone), stores the returned
+  `customer_id`, records a `match→customer` `outreach_to` reference edge, and appends a
+  `customer_assigned` timeline row — all in one transaction.
+- Recall-match reference edges — each new match now records a durable
+  `match→inventory.vehicle` `affects` edge in the host `entity_references` graph on scan
+  (replacing the fragile VIN-string cross-plugin join; new plugin-local `RecallRelation`
+  vocabulary + `InventoryResolver::lookupIdByVin`).
+- Matches UI view — a new ESM "Matches" screen listing recall matches with their canonical
+  customer, a linked-vehicle indicator, and an inline assign-customer form.
+- The match list (`GET /api/v1/recall/matches`) now returns each row's resolved `customer`
+  and its reference `links` (batched via `resolveManyForSources`, no N+1).
+
+### Changed
+- Customer PII posture — customer `email`/`phone` are returned (API and UI) ONLY to callers
+  holding `customer.pii.view.rooftop`; the server withholds them otherwise (fail-closed).
+- Dropped the dead denormalized customer columns (`customer_name`/`customer_phone`/
+  `customer_email`) from `warranty_recall_matches` + `warranty_recall_vehicles`; the
+  canonical `warranty_recall_matches.customer_id` is the single customer link.
+
 ## [1.0.0] - 2026-07-15
 
 ### Added

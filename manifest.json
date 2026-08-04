@@ -2,7 +2,7 @@
   "id": "vb-warranty-recall",
   "slug": "vb-warranty-recall",
   "name": "Recall & Warranty Intelligence",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Track open recalls, manage campaigns and outreach, and monitor warranty claims across the fleet.",
   "author": "Angus Fox",
   "visibility": "first_party",
