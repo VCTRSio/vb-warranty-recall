@@ -464,6 +464,73 @@ const plugin: PluginModule = {
       );
     }
 
+    // ── Matches sub-components ───────────────────────────────────────────────────
+    // Hoisted to mount scope so they keep a STABLE function identity across Matches
+    // re-renders — defining them inside Matches gave each keystroke a fresh component
+    // type, which React treated as a remount and dropped input focus. State they need
+    // (form, the field setter, error/submitting flags, handlers) is passed as props.
+    function CustomerBlock({ m }: { m: any }) {
+      const c = m.customer;
+      return R.createElement(
+        'div',
+        { style: { display: 'grid', gap: 2 } },
+        R.createElement('p', { style: { fontSize: 13, fontWeight: 500 } }, c?.display_name ?? 'No customer'),
+        // PII: only when the key is present in the response (server-authorized).
+        c && 'email' in c && R.createElement('p', { 'data-testid': 'recall-match-email', style: { fontSize: 12, opacity: 0.7 } }, c.email),
+        c && 'phone' in c && R.createElement('p', { 'data-testid': 'recall-match-phone', style: { fontSize: 12, opacity: 0.7 } }, c.phone),
+      );
+    }
+
+    function AssignField({ label, k, placeholder, value, onChange }: { label: string; k: string; placeholder?: string; value: string; onChange: (e: any) => void }) {
+      return R.createElement(
+        'div',
+        { style: { display: 'grid', gap: 4 } },
+        R.createElement('label', { style: { fontSize: 12, fontWeight: 500 } }, label),
+        R.createElement('input', {
+          'data-testid': 'recall-assign-' + k,
+          value,
+          onChange,
+          placeholder,
+          style: { padding: '6px 10px', border: '1px solid rgba(128,128,128,0.4)', borderRadius: 6, fontSize: 14 },
+        }),
+      );
+    }
+
+    function AssignForm({
+      form,
+      set,
+      formError,
+      submitting,
+      onCancel,
+      onSave,
+    }: {
+      form: { name: string; email: string; phone: string };
+      set: (k: string) => (e: any) => void;
+      formError: string | null;
+      submitting: boolean;
+      onCancel: () => void;
+      onSave: () => void;
+    }) {
+      return R.createElement(
+        'div',
+        { 'data-testid': 'recall-assign-form', style: { display: 'grid', gap: 8, marginTop: 8, borderTop: '1px solid rgba(128,128,128,0.2)', paddingTop: 8 } },
+        R.createElement(ErrorBanner, { error: formError }),
+        R.createElement(
+          'div',
+          { style: { display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr 1fr' } },
+          R.createElement(AssignField, { label: 'Name *', k: 'name', placeholder: 'Full name', value: form.name, onChange: set('name') }),
+          R.createElement(AssignField, { label: 'Email', k: 'email', placeholder: 'name@example.com', value: form.email, onChange: set('email') }),
+          R.createElement(AssignField, { label: 'Phone', k: 'phone', placeholder: '555-0100', value: form.phone, onChange: set('phone') }),
+        ),
+        R.createElement(
+          'div',
+          { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+          R.createElement(Button, { variant: 'ghost', size: 'sm', onClick: onCancel }, 'Cancel'),
+          R.createElement(Button, { size: 'sm', onClick: onSave, disabled: submitting || !form.name.trim() }, submitting ? 'Saving…' : 'Save'),
+        ),
+      );
+    }
+
     // ── Matches (GET /matches, POST /matches/{id}/customer) ──────────────────────
     // Lists recall matches with their canonical customer, a linked-vehicle indicator, and an
     // inline assign-customer control. PII (email/phone) is rendered ONLY when the server put the
@@ -491,8 +558,15 @@ const plugin: PluginModule = {
         if (!form.name.trim() || submitting) return;
         setSubmitting(true);
         setFormError(null);
+        // Map local form state → the server's assignCustomer contract (display_name required;
+        // email/phone nullable|email). Send null (not '') for blanks so nullable rules pass
+        // without relying on empty-string-to-null middleware.
         api
-          .post('/matches/' + id + '/customer', form)
+          .post('/matches/' + id + '/customer', {
+            display_name: form.name,
+            email: form.email || null,
+            phone: form.phone || null,
+          })
           .then(() => {
             setAssigningId(null);
             setRefresh((n) => n + 1);
@@ -509,54 +583,6 @@ const plugin: PluginModule = {
 
       function isLinked(m: any): boolean {
         return !!m.inventoryVehicle || (Array.isArray(m.links) && m.links.some((l: any) => l?.relation === 'affects'));
-      }
-
-      function CustomerBlock({ m }: { m: any }) {
-        const c = m.customer;
-        return R.createElement(
-          'div',
-          { style: { display: 'grid', gap: 2 } },
-          R.createElement('p', { style: { fontSize: 13, fontWeight: 500 } }, c?.display_name ?? 'No customer'),
-          // PII: only when the key is present in the response (server-authorized).
-          c && 'email' in c && R.createElement('p', { 'data-testid': 'recall-match-email', style: { fontSize: 12, opacity: 0.7 } }, c.email),
-          c && 'phone' in c && R.createElement('p', { 'data-testid': 'recall-match-phone', style: { fontSize: 12, opacity: 0.7 } }, c.phone),
-        );
-      }
-
-      function AssignField({ label, k, placeholder }: { label: string; k: string; placeholder?: string }) {
-        return R.createElement(
-          'div',
-          { style: { display: 'grid', gap: 4 } },
-          R.createElement('label', { style: { fontSize: 12, fontWeight: 500 } }, label),
-          R.createElement('input', {
-            'data-testid': 'recall-assign-' + k,
-            value: (form as any)[k],
-            onChange: set(k),
-            placeholder,
-            style: { padding: '6px 10px', border: '1px solid rgba(128,128,128,0.4)', borderRadius: 6, fontSize: 14 },
-          }),
-        );
-      }
-
-      function AssignForm({ m }: { m: any }) {
-        return R.createElement(
-          'div',
-          { 'data-testid': 'recall-assign-form', style: { display: 'grid', gap: 8, marginTop: 8, borderTop: '1px solid rgba(128,128,128,0.2)', paddingTop: 8 } },
-          R.createElement(ErrorBanner, { error: formError }),
-          R.createElement(
-            'div',
-            { style: { display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr 1fr' } },
-            R.createElement(AssignField, { label: 'Name *', k: 'name', placeholder: 'Full name' }),
-            R.createElement(AssignField, { label: 'Email', k: 'email', placeholder: 'name@example.com' }),
-            R.createElement(AssignField, { label: 'Phone', k: 'phone', placeholder: '555-0100' }),
-          ),
-          R.createElement(
-            'div',
-            { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
-            R.createElement(Button, { variant: 'ghost', size: 'sm', onClick: () => setAssigningId(null) }, 'Cancel'),
-            R.createElement(Button, { size: 'sm', onClick: () => submitAssign(m.id), disabled: submitting || !form.name.trim() }, submitting ? 'Saving…' : 'Save'),
-          ),
-        );
       }
 
       return R.createElement(
@@ -600,7 +626,14 @@ const plugin: PluginModule = {
                         R.createElement(CustomerBlock, { m }),
                       ),
                       assigningId === m.id
-                        ? R.createElement(AssignForm, { m })
+                        ? R.createElement(AssignForm, {
+                            form,
+                            set,
+                            formError,
+                            submitting,
+                            onCancel: () => setAssigningId(null),
+                            onSave: () => submitAssign(m.id),
+                          })
                         : R.createElement(
                             'div',
                             { style: { display: 'flex', justifyContent: 'flex-end' } },

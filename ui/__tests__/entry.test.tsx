@@ -30,7 +30,7 @@ const get = vi.fn(async (path: string) => {
           id: 'm1', vin: '1HGCV1F34LA999888', make: 'Honda', model: 'Civic', model_year: '2021', severity: 'high',
           customer: { display_name: 'Jane Doe', email: 'jane@example.com', phone: '555-0100' },
           inventoryVehicle: { id: 'inv-1', stock_number: 'A100' },
-          links: [{ relation: 'affects', target_type: 'inventory_vehicle', target_id: 'inv-1' }],
+          links: [{ relation: 'affects', target_type: 'inventory.vehicle', target_id: 'inv-1' }],
         },
         // PII NOT authorized: display_name only, no email/phone keys → nothing to render.
         {
@@ -43,12 +43,12 @@ const get = vi.fn(async (path: string) => {
           ? {
               id: 'm3', vin: '1HGCV1F34LA333333', make: 'Ford', model: 'F-150', model_year: '2019', severity: 'low',
               customer: { display_name: 'Assigned Customer' }, inventoryVehicle: null,
-              links: [{ relation: 'affects', target_type: 'inventory_vehicle', target_id: 'inv-9' }],
+              links: [{ relation: 'affects', target_type: 'inventory.vehicle', target_id: 'inv-9' }],
             }
           : {
               id: 'm3', vin: '1HGCV1F34LA333333', make: 'Ford', model: 'F-150', model_year: '2019', severity: 'low',
               customer: null, inventoryVehicle: null,
-              links: [{ relation: 'affects', target_type: 'inventory_vehicle', target_id: 'inv-9' }],
+              links: [{ relation: 'affects', target_type: 'inventory.vehicle', target_id: 'inv-9' }],
             },
       ],
     });
@@ -254,9 +254,9 @@ describe('vb-warranty-recall esm entry', () => {
     const saveBtn = await waitFor(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === 'Save'));
     (saveBtn as HTMLButtonElement).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 
-    // POST hit the assign route with the entered name…
+    // POST hit the assign route with the entered name mapped to the server's display_name field…
     await waitFor(() => (post.mock.calls.length > 0 ? true : null));
-    expect(post).toHaveBeenCalledWith('/matches/m3/customer', expect.objectContaining({ name: 'Assigned Customer' }));
+    expect(post).toHaveBeenCalledWith('/matches/m3/customer', expect.objectContaining({ display_name: 'Assigned Customer' }));
 
     // …and the list re-fetched, now showing the assigned customer on m3.
     await waitFor(() => (el.textContent?.includes('Assigned Customer') ? true : null));
