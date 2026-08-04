@@ -8,7 +8,50 @@ import * as ReactDOMClient from 'react-dom/client';
 // whose .get resolves enveloped payloads — no real network, session-authed shape preserved.
 const envelope = (data: unknown) => ({ data: { traceId: 't-1', status: 'success', data } });
 
+// Flipped by the assign-customer POST so the follow-up /matches fetch shows m3 as assigned —
+// lets a test prove the list re-fetches after a successful assign.
+let matchesAssigned = false;
+
+// Assign-customer mutation stub (module scope so tests can inspect/clear it, mirroring `get`).
+const post = vi.fn(async (path: string, _body: unknown) => {
+  if (/^\/matches\/.+\/customer$/.test(path)) {
+    matchesAssigned = true;
+    return envelope({ ok: true });
+  }
+  return envelope({});
+});
+
 const get = vi.fn(async (path: string) => {
+  if (path.startsWith('/matches'))
+    return envelope({
+      matches: [
+        // PII authorized by the server: email + phone keys present on the customer object.
+        {
+          id: 'm1', vin: '1HGCV1F34LA999888', make: 'Honda', model: 'Civic', model_year: '2021', severity: 'high',
+          customer: { display_name: 'Jane Doe', email: 'jane@example.com', phone: '555-0100' },
+          inventoryVehicle: { id: 'inv-1', stock_number: 'A100' },
+          links: [{ relation: 'affects', target_type: 'inventory_vehicle', target_id: 'inv-1' }],
+        },
+        // PII NOT authorized: display_name only, no email/phone keys → nothing to render.
+        {
+          id: 'm2', vin: '1HGCV1F34LA222222', make: 'Toyota', model: 'Camry', model_year: '2020', severity: 'medium',
+          customer: { display_name: 'No PII Person' },
+          inventoryVehicle: null, links: [],
+        },
+        // No customer yet, but an `affects` link → "Linked vehicle" indicator via the link path.
+        matchesAssigned
+          ? {
+              id: 'm3', vin: '1HGCV1F34LA333333', make: 'Ford', model: 'F-150', model_year: '2019', severity: 'low',
+              customer: { display_name: 'Assigned Customer' }, inventoryVehicle: null,
+              links: [{ relation: 'affects', target_type: 'inventory_vehicle', target_id: 'inv-9' }],
+            }
+          : {
+              id: 'm3', vin: '1HGCV1F34LA333333', make: 'Ford', model: 'F-150', model_year: '2019', severity: 'low',
+              customer: null, inventoryVehicle: null,
+              links: [{ relation: 'affects', target_type: 'inventory_vehicle', target_id: 'inv-9' }],
+            },
+      ],
+    });
   if (path === '/overview')
     return envelope({
       stats: {
@@ -46,7 +89,7 @@ const get = vi.fn(async (path: string) => {
 });
 
 vi.mock('axios', () => {
-  const client = { get, post: vi.fn(), delete: vi.fn() };
+  const client = { get, post, delete: vi.fn() };
   return { default: { create: () => client } };
 });
 
@@ -81,6 +124,8 @@ async function waitFor<T>(check: () => T | null | undefined, tries = 50): Promis
 
 beforeEach(() => {
   get.mockClear();
+  post.mockClear();
+  matchesAssigned = false;
 });
 
 describe('vb-warranty-recall esm entry', () => {
@@ -128,6 +173,93 @@ describe('vb-warranty-recall esm entry', () => {
     await waitFor(() => el.querySelector('[data-testid="recall-claim-row"]'));
     expect(el.querySelector('[data-testid="recall-claims"]')).not.toBeNull();
     expect(el.textContent).toContain('1HGCV1F34LA111111');
+    cleanup?.();
+  });
+
+  it('navigates to the Matches list and renders match rows with VIN + customer display_name', async () => {
+    const el = document.createElement('div');
+    const cleanup = plugin.mount(el, host as any, { slug: 'vb-warranty-recall', route: '' });
+
+    const btn = await waitFor(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === 'Matches'));
+    (btn as HTMLButtonElement).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+    await waitFor(() => el.querySelector('[data-testid="recall-match-row"]'));
+    expect(el.querySelector('[data-testid="recall-matches"]')).not.toBeNull();
+    expect(el.textContent).toContain('1HGCV1F34LA999888');
+    expect(el.textContent).toContain('Jane Doe');
+    // m3 has customer: null → the "No customer" placeholder renders.
+    expect(el.textContent).toContain('No customer');
+    cleanup?.();
+  });
+
+  it('shows PII (email/phone) only when those keys are present on the customer object', async () => {
+    const el = document.createElement('div');
+    const cleanup = plugin.mount(el, host as any, { slug: 'vb-warranty-recall', route: '' });
+
+    const btn = await waitFor(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === 'Matches'));
+    (btn as HTMLButtonElement).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+    await waitFor(() => el.querySelector('[data-testid="recall-match-row"]'));
+
+    // m1 was returned WITH email/phone keys → they render.
+    expect(el.textContent).toContain('jane@example.com');
+    expect(el.textContent).toContain('555-0100');
+
+    // m2 ("No PII Person") had no email/phone keys → nothing PII-ish leaks into its row.
+    const rows = Array.from(el.querySelectorAll('[data-testid="recall-match-row"]'));
+    const m2Row = rows.find((r) => r.textContent?.includes('No PII Person'))!;
+    expect(m2Row).toBeTruthy();
+    expect(m2Row.textContent).not.toContain('@');
+    cleanup?.();
+  });
+
+  it('shows a Linked vehicle indicator when a row has an inventoryVehicle or an affects link', async () => {
+    const el = document.createElement('div');
+    const cleanup = plugin.mount(el, host as any, { slug: 'vb-warranty-recall', route: '' });
+
+    const btn = await waitFor(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === 'Matches'));
+    (btn as HTMLButtonElement).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+    await waitFor(() => el.querySelector('[data-testid="recall-match-row"]'));
+    const rows = Array.from(el.querySelectorAll('[data-testid="recall-match-row"]'));
+
+    // m1 (inventoryVehicle) and m3 (affects link) are linked; m2 (neither) is not.
+    const linked = rows.filter((r) => r.textContent?.includes('Linked vehicle'));
+    expect(linked.length).toBe(2);
+    const m2Row = rows.find((r) => r.textContent?.includes('No PII Person'))!;
+    expect(m2Row.textContent).not.toContain('Linked vehicle');
+    cleanup?.();
+  });
+
+  it('assign-customer POSTs to /matches/{id}/customer and refreshes the list', async () => {
+    const el = document.createElement('div');
+    const cleanup = plugin.mount(el, host as any, { slug: 'vb-warranty-recall', route: '' });
+
+    const btn = await waitFor(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === 'Matches'));
+    (btn as HTMLButtonElement).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+    // Open the assign form on the customer-less m3 row.
+    await waitFor(() => el.querySelector('[data-testid="recall-match-row"]'));
+    const rows = Array.from(el.querySelectorAll('[data-testid="recall-match-row"]'));
+    const m3Row = rows.find((r) => r.textContent?.includes('No customer'))!;
+    const assignBtn = Array.from(m3Row.querySelectorAll('button')).find((b) => b.textContent === 'Assign customer')!;
+    assignBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+    // Fill the name field then submit.
+    const nameInput = await waitFor(() => el.querySelector('[data-testid="recall-assign-name"]') as HTMLInputElement | null);
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(nameInput, 'Assigned Customer');
+    nameInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+    const saveBtn = await waitFor(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === 'Save'));
+    (saveBtn as HTMLButtonElement).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+    // POST hit the assign route with the entered name…
+    await waitFor(() => (post.mock.calls.length > 0 ? true : null));
+    expect(post).toHaveBeenCalledWith('/matches/m3/customer', expect.objectContaining({ name: 'Assigned Customer' }));
+
+    // …and the list re-fetched, now showing the assigned customer on m3.
+    await waitFor(() => (el.textContent?.includes('Assigned Customer') ? true : null));
     cleanup?.();
   });
 

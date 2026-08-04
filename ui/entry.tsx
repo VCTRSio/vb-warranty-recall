@@ -26,6 +26,7 @@ type View =
   | { name: 'campaigns' }
   | { name: 'claims' }
   | { name: 'claimNew' }
+  | { name: 'matches' }
   | { name: 'lookup' };
 
 // One session-cookie-authed client for the whole plugin surface.
@@ -167,6 +168,7 @@ const plugin: PluginModule = {
           description: 'Track open recalls, manage outreach, and monitor warranty claims across your fleet.',
           actions: [
             R.createElement(NavButton, { key: 'lk', label: 'Lookup VIN', onClick: () => nav({ name: 'lookup' }) }),
+            R.createElement(NavButton, { key: 'mt', label: 'Matches', onClick: () => nav({ name: 'matches' }) }),
             R.createElement(NavButton, { key: 'cp', label: 'Campaigns', onClick: () => nav({ name: 'campaigns' }) }),
             R.createElement(NavButton, { key: 'cl', label: 'Claims', onClick: () => nav({ name: 'claims' }) }),
           ],
@@ -462,6 +464,155 @@ const plugin: PluginModule = {
       );
     }
 
+    // ── Matches (GET /matches, POST /matches/{id}/customer) ──────────────────────
+    // Lists recall matches with their canonical customer, a linked-vehicle indicator, and an
+    // inline assign-customer control. PII (email/phone) is rendered ONLY when the server put the
+    // key on the customer object — a present-in-response check, NO client-side ability logic.
+    function Matches({ nav }: { nav: (v: View) => void }) {
+      const [refresh, setRefresh] = R.useState(0);
+      const { data, error, loading } = useQuery<{ matches: any[] }>('/matches', [refresh]);
+      const matches = data?.matches ?? [];
+
+      // Which match row currently has its assign form open (null = none).
+      const [assigningId, setAssigningId] = R.useState<string | null>(null);
+      const [form, setForm] = R.useState({ name: '', email: '', phone: '' });
+      const [submitting, setSubmitting] = R.useState(false);
+      const [formError, setFormError] = R.useState<string | null>(null);
+
+      const openAssign = (id: string) => {
+        setForm({ name: '', email: '', phone: '' });
+        setFormError(null);
+        setAssigningId(id);
+      };
+
+      const set = (k: string) => (e: any) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+      function submitAssign(id: string) {
+        if (!form.name.trim() || submitting) return;
+        setSubmitting(true);
+        setFormError(null);
+        api
+          .post('/matches/' + id + '/customer', form)
+          .then(() => {
+            setAssigningId(null);
+            setRefresh((n) => n + 1);
+          })
+          .catch((e: any) =>
+            setFormError(
+              e instanceof ApiClientError
+                ? e.message
+                : e?.response?.data?.error ?? (e?.response?.data?.errors ? Object.values(e.response.data.errors).flat().join(', ') : String(e)),
+            ),
+          )
+          .finally(() => setSubmitting(false));
+      }
+
+      function isLinked(m: any): boolean {
+        return !!m.inventoryVehicle || (Array.isArray(m.links) && m.links.some((l: any) => l?.relation === 'affects'));
+      }
+
+      function CustomerBlock({ m }: { m: any }) {
+        const c = m.customer;
+        return R.createElement(
+          'div',
+          { style: { display: 'grid', gap: 2 } },
+          R.createElement('p', { style: { fontSize: 13, fontWeight: 500 } }, c?.display_name ?? 'No customer'),
+          // PII: only when the key is present in the response (server-authorized).
+          c && 'email' in c && R.createElement('p', { 'data-testid': 'recall-match-email', style: { fontSize: 12, opacity: 0.7 } }, c.email),
+          c && 'phone' in c && R.createElement('p', { 'data-testid': 'recall-match-phone', style: { fontSize: 12, opacity: 0.7 } }, c.phone),
+        );
+      }
+
+      function AssignField({ label, k, placeholder }: { label: string; k: string; placeholder?: string }) {
+        return R.createElement(
+          'div',
+          { style: { display: 'grid', gap: 4 } },
+          R.createElement('label', { style: { fontSize: 12, fontWeight: 500 } }, label),
+          R.createElement('input', {
+            'data-testid': 'recall-assign-' + k,
+            value: (form as any)[k],
+            onChange: set(k),
+            placeholder,
+            style: { padding: '6px 10px', border: '1px solid rgba(128,128,128,0.4)', borderRadius: 6, fontSize: 14 },
+          }),
+        );
+      }
+
+      function AssignForm({ m }: { m: any }) {
+        return R.createElement(
+          'div',
+          { 'data-testid': 'recall-assign-form', style: { display: 'grid', gap: 8, marginTop: 8, borderTop: '1px solid rgba(128,128,128,0.2)', paddingTop: 8 } },
+          R.createElement(ErrorBanner, { error: formError }),
+          R.createElement(
+            'div',
+            { style: { display: 'grid', gap: 8, gridTemplateColumns: '1fr 1fr 1fr' } },
+            R.createElement(AssignField, { label: 'Name *', k: 'name', placeholder: 'Full name' }),
+            R.createElement(AssignField, { label: 'Email', k: 'email', placeholder: 'name@example.com' }),
+            R.createElement(AssignField, { label: 'Phone', k: 'phone', placeholder: '555-0100' }),
+          ),
+          R.createElement(
+            'div',
+            { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+            R.createElement(Button, { variant: 'ghost', size: 'sm', onClick: () => setAssigningId(null) }, 'Cancel'),
+            R.createElement(Button, { size: 'sm', onClick: () => submitAssign(m.id), disabled: submitting || !form.name.trim() }, submitting ? 'Saving…' : 'Save'),
+          ),
+        );
+      }
+
+      return R.createElement(
+        'div',
+        { 'data-testid': 'recall-matches', style: { display: 'grid', gap: 16 } },
+        R.createElement(PageHeader, {
+          title: 'Recall Matches',
+          description: 'Recall matches across your fleet, their canonical customer, and linked vehicle.',
+          actions: [R.createElement(NavButton, { key: 'home', label: '← Recalls', onClick: () => nav({ name: 'overview' }) })],
+        }),
+        R.createElement(ErrorBanner, { error }),
+        loading
+          ? R.createElement(Loading, null)
+          : matches.length === 0
+            ? R.createElement(Card, null, R.createElement(CardContent, null, R.createElement(Empty, { text: 'No recall matches found.' })))
+            : R.createElement(
+                'div',
+                { style: { display: 'grid', gap: 8 } },
+                matches.map((m: any) =>
+                  R.createElement(
+                    Card,
+                    { key: m.id, 'data-testid': 'recall-match-row' },
+                    R.createElement(
+                      CardContent,
+                      { style: { display: 'grid', gap: 8 } },
+                      R.createElement(
+                        'div',
+                        { style: { display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
+                        R.createElement(
+                          'div',
+                          null,
+                          R.createElement(
+                            'div',
+                            { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                            R.createElement('span', { style: { fontFamily: 'monospace', fontSize: 13 } }, m.vin),
+                            R.createElement(SeverityBadge, { severity: m.severity ?? 'low' }),
+                            isLinked(m) && R.createElement(Badge, { variant: 'secondary' }, 'Linked vehicle'),
+                          ),
+                          R.createElement('p', { style: { fontSize: 12, opacity: 0.7 } }, [m.model_year, m.make, m.model].filter(Boolean).join(' ') || '—'),
+                        ),
+                        R.createElement(CustomerBlock, { m }),
+                      ),
+                      assigningId === m.id
+                        ? R.createElement(AssignForm, { m })
+                        : R.createElement(
+                            'div',
+                            { style: { display: 'flex', justifyContent: 'flex-end' } },
+                            R.createElement(Button, { variant: 'outline', size: 'sm', onClick: () => openAssign(m.id) }, 'Assign customer'),
+                          ),
+                    ),
+                  ),
+                ),
+              ),
+      );
+    }
+
     // ── Lookup (GET /lookup/vin) — was Recall/Lookup ─────────────────────────────
     function Lookup({ nav }: { nav: (v: View) => void }) {
       const [input, setInput] = R.useState('');
@@ -567,6 +718,8 @@ const plugin: PluginModule = {
           return R.createElement(Claims, { nav });
         case 'claimNew':
           return R.createElement(ClaimNew, { nav });
+        case 'matches':
+          return R.createElement(Matches, { nav });
         case 'lookup':
           return R.createElement(Lookup, { nav });
         case 'overview':
