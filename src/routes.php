@@ -85,6 +85,9 @@ Route::middleware(['web', 'session-api'])->prefix('api/v1/recall')->name('recall
         Route::post('/{matchId}/status', [RecallMatchController::class, 'updateStatus'])
             ->middleware('can:recall.outreach.create.rooftop')
             ->where('matchId', '[0-9a-f-]{36}')->name('updateStatus');
+        Route::post('/{matchId}/customer', [RecallMatchController::class, 'assignCustomer'])
+            ->middleware('can:recall.outreach.create.rooftop')
+            ->where('matchId', '[0-9a-f-]{36}')->name('assignCustomer');
         Route::get('/{matchId}/timeline', [RecallMatchController::class, 'timeline'])
             ->middleware('can:recall.view.rooftop')
             ->where('matchId', '[0-9a-f-]{36}')->name('timeline');

@@ -7,7 +7,10 @@ namespace Vctrs\Plugins\VbWarrantyRecall\Http\Controllers;
 use App\Events\TaskRequested;
 use App\Http\Controllers\Controller;
 use App\Plugins\PluginSettings;
+use App\Rbac\PermissionResolver;
 use App\Support\ApiResponse;
+use App\Support\CustomerDirectory;
+use App\Support\EntityReferenceService;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,6 +21,7 @@ use Vctrs\Plugins\VbWarrantyRecall\Models\RecallMatch;
 use Vctrs\Plugins\VbWarrantyRecall\Models\RecallTimelineEvent;
 use Vctrs\Plugins\VbWarrantyRecall\Support\IllegalRecallTransitionException;
 use Vctrs\Plugins\VbWarrantyRecall\Support\InventoryResolver;
+use Vctrs\Plugins\VbWarrantyRecall\Support\RecallRelation;
 use Vctrs\Plugins\VbWarrantyRecall\Support\RecallStateMachine;
 
 /**
@@ -87,9 +91,34 @@ class RecallMatchController extends Controller
             );
         }
 
-        $data = $matches->map(function (RecallMatch $match) use ($inventoryByVin): array {
+        // PII gate — the SERVER decides. CustomerDirectory returns id+display_name always, and
+        // email+phone ONLY when $canViewPii === true (mirrors staff-hub's EmployeeController split).
+        // Import App\Rbac\PermissionResolver (NOT App\Support) and read TenantContext::permissions()
+        // — this is NOT $user->can().
+        $canViewPii = app(PermissionResolver::class)->grants(
+            $ctx->permissions(), 'customer.pii.view.rooftop',
+        );
+
+        // Batch: every match's reference edges in ONE query (kills N+1).
+        $linksByMatch = app(EntityReferenceService::class)->resolveManyForSources(
+            $ctx->activeTenantType(), $ctx->activeTenantId(),
+            RecallRelation::MATCH_SOURCE_TYPE, $matches->pluck('id')->all(),
+        );
+
+        // Resolve distinct customer ids (per-id lookup — CustomerDirectory has no batch read yet;
+        // bounded by page size ≤100. A core lookupMany is a flagged future touchpoint).
+        $customersById = [];
+        foreach (array_unique(array_filter($matches->pluck('customer_id')->all())) as $cid) {
+            $customersById[$cid] = app(CustomerDirectory::class)->lookup(
+                $ctx->activeTenantType(), $ctx->activeTenantId(), (string) $cid, $canViewPii,
+            );
+        }
+
+        $data = $matches->map(function (RecallMatch $match) use ($inventoryByVin, $linksByMatch, $customersById): array {
             $row = $match->toArray();
             $row['inventoryVehicle'] = $inventoryByVin[$match->vin] ?? null;
+            $row['customer'] = $match->customer_id ? ($customersById[$match->customer_id] ?? null) : null;
+            $row['links'] = $linksByMatch[$match->id] ?? [];
 
             return $row;
         })->all();
@@ -214,6 +243,64 @@ class RecallMatchController extends Controller
         }
 
         return ApiResponse::success(['success' => true]);
+    }
+
+    /**
+     * POST /api/v1/recall/matches/{matchId}/customer
+     *
+     * Assign a canonical customer to a recall match (the outreach target). Upserts through the
+     * core CustomerDirectory (dedupe email→phone), stores the returned customer_id, records a
+     * cross-plugin match→customer 'outreach_to' edge, and appends a customer_assigned timeline
+     * row. One logical write — wrapped in a transaction so a failure rolls all of it back.
+     */
+    public function assignCustomer(Request $request, string $matchId): JsonResponse
+    {
+        $validated = $request->validate([
+            'display_name' => 'required|string|max:200',
+            'email' => 'sometimes|nullable|email|max:200',
+            'phone' => 'sometimes|nullable|string|max:50',
+        ]);
+
+        $ctx = app(TenantContext::class);
+        $tt = $ctx->activeTenantType();
+        $tid = $ctx->activeTenantId();
+        $uid = $ctx->userId();
+
+        /** @var RecallMatch|null $match */
+        $match = RecallMatch::query()->where('id', $matchId)->first();
+        if ($match === null) {
+            return ApiResponse::error('Recall match not found', 404);
+        }
+
+        $customerId = DB::transaction(function () use ($match, $matchId, $tt, $tid, $uid, $validated): string {
+            $customerId = app(CustomerDirectory::class)->upsert($tt, $tid, [
+                'display_name' => (string) $validated['display_name'],
+                'email' => $validated['email'] ?? null,
+                'phone' => $validated['phone'] ?? null,
+            ], $uid !== '' ? $uid : null);
+
+            $match->update(['customer_id' => $customerId]);
+
+            app(EntityReferenceService::class)->link(
+                $tt, $tid,
+                RecallRelation::MATCH_SOURCE_TYPE, $matchId,
+                RecallRelation::CUSTOMER_TARGET_TYPE, $customerId,
+                RecallRelation::OUTREACH_TO,
+                $uid !== '' ? $uid : null,
+            );
+
+            RecallTimelineEvent::create([
+                'recall_match_id' => $matchId,
+                'event_type' => 'customer_assigned',
+                'actor_id' => $uid !== '' ? $uid : null,
+                'note' => 'Customer assigned to recall match',
+                'occurred_at' => now(),
+            ]);
+
+            return $customerId;
+        });
+
+        return ApiResponse::success(['customerId' => $customerId]);
     }
 
     /**
