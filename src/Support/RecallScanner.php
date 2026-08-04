@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Vctrs\Plugins\VbWarrantyRecall\Support;
 
 use App\Plugins\PluginSettings;
+use App\Support\EntityReferenceService;
+use App\Support\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Vctrs\Plugins\VbWarrantyRecall\Models\RecallMatch;
@@ -74,6 +76,7 @@ class RecallScanner
                 $newMatches++;
                 $this->recordMatchTimeline($matchId, $campaignNumber, $upperVin, $tenantType, $tenantId);
                 $this->upsertCampaign($recall, $campaignNumber, $severity, $tenantType, $tenantId);
+                $this->linkInventoryVehicle($matchId, $upperVin, $tenantType, $tenantId);
             }
         }
 
@@ -194,6 +197,32 @@ class RecallScanner
             ->first();
 
         return $match !== null ? (string) $match->getKey() : null;
+    }
+
+    /**
+     * When the scanned VIN resolves to an inventory-hub vehicle, record a durable
+     * match→inventory.vehicle 'affects' edge in the host reference graph — replacing the
+     * VIN-string join and letting inventory-hub later surface open recalls per unit. Guarded:
+     * absent/disabled inventory-hub → no edge (InventoryResolver returns null). System-actor
+     * write (scan is machine-driven).
+     */
+    private function linkInventoryVehicle(string $matchId, string $upperVin, string $tenantType, string $tenantId): void
+    {
+        $invId = app(InventoryResolver::class)->lookupIdByVin($tenantType, $tenantId, $upperVin);
+        if ($invId === null) {
+            return;
+        }
+
+        app(EntityReferenceService::class)->link(
+            $tenantType,
+            $tenantId,
+            RecallRelation::MATCH_SOURCE_TYPE,
+            $matchId,
+            RecallRelation::INVENTORY_VEHICLE_TARGET_TYPE,
+            $invId,
+            RecallRelation::AFFECTS,
+            TenantContext::SYSTEM_ACTOR,
+        );
     }
 
     private function recordMatchTimeline(string $matchId, string $campaignNumber, string $vin, string $tenantType, string $tenantId): void

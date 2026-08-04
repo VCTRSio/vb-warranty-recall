@@ -48,6 +48,27 @@ class InventoryResolver
     }
 
     /**
+     * The inventory vehicle's id for an exact VIN, or null when inventory is unavailable / no
+     * match. Uses listVinsForScan (the ONLY cost-safe directory method that surfaces id; its
+     * search is a server-side VIN ILIKE) and exact-matches the VIN in PHP.
+     */
+    public function lookupIdByVin(string $tenantType, string $tenantId, string $vin): ?string
+    {
+        if (! $this->available()) {
+            return null;
+        }
+
+        $upper = strtoupper(trim($vin));
+        foreach (app(InventoryDirectory::class)->listVinsForScan($tenantType, $tenantId, 'all', null, $upper) as $row) {
+            if (strtoupper((string) ($row['vin'] ?? '')) === $upper) {
+                return (string) $row['id'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Cost-safe active-inventory search projection, or [] when inventory is unavailable.
      *
      * @return array<int, array<string, mixed>>
