@@ -3,3 +3,6 @@
 /vendor/
 *.zip
 *.zip.sig
+
+# SDD scratch (progress ledger, task briefs/reports)
+.superpowers/
