@@ -2,6 +2,15 @@
 
 All notable changes to Recall & Warranty Intelligence are documented here.
 
+## [1.1.2] - 2026-08-06
+
+### Changed
+- Adopt the core `CustomerDirectory::lookupMany` batch read in the match index
+  (`GET /api/v1/recall/matches`) — replaces the per-`customer_id` `foreach` lookup loop with a
+  single keyed batch call, removing the per-row N+1. Behavior is identical: the returned map is
+  keyed by customer id, the PII gate (`customer.pii.view.rooftop`) is unchanged, and
+  unknown/soft-deleted/cross-tenant ids remain omitted.
+
 ## [1.1.0] - 2026-08-04
 
 ### Added

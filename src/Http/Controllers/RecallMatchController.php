@@ -105,14 +105,13 @@ class RecallMatchController extends Controller
             RecallRelation::MATCH_SOURCE_TYPE, $matches->pluck('id')->all(),
         );
 
-        // Resolve distinct customer ids (per-id lookup — CustomerDirectory has no batch read yet;
-        // bounded by page size ≤100. A core lookupMany is a flagged future touchpoint).
-        $customersById = [];
-        foreach (array_unique(array_filter($matches->pluck('customer_id')->all())) as $cid) {
-            $customersById[$cid] = app(CustomerDirectory::class)->lookup(
-                $ctx->activeTenantType(), $ctx->activeTenantId(), (string) $cid, $canViewPii,
-            );
-        }
+        // Resolve every distinct customer in ONE batch read (core CustomerDirectory::lookupMany —
+        // returns a map keyed by customer id, PII-gated by the 4th arg; unknown/soft-deleted/
+        // cross-tenant ids are omitted, so the downstream `?? null` still holds). Kills the N+1.
+        $customerIds = array_values(array_unique(array_filter($matches->pluck('customer_id')->all())));
+        $customersById = app(CustomerDirectory::class)->lookupMany(
+            $ctx->activeTenantType(), $ctx->activeTenantId(), $customerIds, $canViewPii,
+        );
 
         $data = $matches->map(function (RecallMatch $match) use ($inventoryByVin, $linksByMatch, $customersById): array {
             $row = $match->toArray();
