@@ -2,6 +2,42 @@
 
 All notable changes to Recall & Warranty Intelligence are documented here.
 
+## [1.1.3] - 2026-08-19
+
+Source-hygiene release. No behaviour change, no schema change, no stored-data change.
+
+### Changed
+
+- **Relation vocabulary now aliases core.** `RecallRelation::AFFECTS` and `::OUTREACH_TO` reference
+  `App\Support\EntityRelation`'s constants instead of redeclaring their string literals.
+  As with the entity types, the values are byte-identical to what is already stored in
+  `entity_references.relation`, so this is a no-op on disk. `AFFECTS` / `OUTREACH_TO` were promoted into core on 2026-08-06 **from this plugin's own
+  vocabulary** — core's `EntityRelation` docblocks name `vb-warranty-recall.match` as their
+  origin, so this release is that promotion finally taking effect.
+
+- **Entity-type constants now alias core.** `RecallRelation::INVENTORY_VEHICLE_TARGET_TYPE` and `::CUSTOMER_TARGET_TYPE` reference `App\Support\EntityType`'s
+  constants instead of redeclaring their string literals. The values are byte-identical to
+  what is already stored in `entity_references`, so this is a no-op on disk — no migration
+  required. `MATCH_SOURCE_TYPE` remains a literal: plugin-owned source types are namespaced to this plugin and have no core registry entry, since `EntityType` catalogs the shared cross-plugin nouns rather than each plugin's own row types.
+
+### Fixed
+
+- **Corrects an inaccurate note shipped in earlier releases.** They justified leaving the
+  entity-type constants plugin-local by stating core had no registry for them. That was
+  wrong on both counts: `App\Support\EntityType` already existed and simply had no adopters
+  anywhere in core or the plugin fleet, and `App\Support\EntityRelation` had already been
+  given these very verbs. The notes are corrected in `RecallRelation`'s docblock and both sets
+  of constants are now aliased to their registries as they should have been. Documentation
+  only — the prior code was correct and no stored data was ever affected.
+
+### Added
+
+- Vocabulary coverage pinning the literal on-disk strings for **both** the entity types and
+  the relation verbs, asserting the `EntityType` and `EntityRelation` aliasing, asserting the
+  verbs are `EntityRelation::isValid()`, and asserting the plugin-owned source type is
+  correctly *absent* from the core registry. Pinning the literal alongside the alias is what
+  proves the change is byte-identical on disk.
+
 ## [1.1.2] - 2026-08-06
 
 ### Changed
